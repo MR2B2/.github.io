@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="description" content="this is an example">
+  <title>测试</title>
+  <script src="https://cdn.staticfile.org/echarts/4.3.0/echarts.min.js"></script>
+  <script src="vue.js"></script>
+  <script src="https: //unpkg.com/axios/dist/axios.min.js"></script>
+  <script src="https: //code.jquery.com/jquery-latest.js"></script>
+  <script src="https://lib.sinaapp.com/js/jquery/2.0.2/jquery-2.0.2.min.js"></script>
+  <style>
+    .box {
+      width: 100%;
+      height: 100%;
+    }
+
+    #facility {
+      margin-top: 20px;
+      padding-right: 10px;
+    }
+
+    .check-box-wrap,
+    .select-wrap {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 10px;
+    }
+
+    .row {
+      width: 100%;
+      height: 100%;
+    }
+
+    .box #main {
+      width: 80%;
+      height: 400px;
+    }
+
+    /* #pcs,#pv_mppt,#kdc_750_240,#kdc_battery,#conditioner,#lights,#DO_POWER_METER_PCS,#AC_POWER_METER{
+         margin: 0% 2px 0% 2%;
+    
+      } */
+  </style>
+</head>
+
+<body>
+  <div class="box">
+    <div id="facility">
+      <div class="check-box-wrap">
+        <input type="checkbox" id="pcs" value="pcs" v-model="checkedNames">
+        <label for="pcs">PCS_250</label>
+        <input type="checkbox" id="pv_mppt" value="pv_mppt" v-model="checkedNames">
+        <label for="pv_mppt">KDC50_MPPT</label>
+        <input type="checkbox" id="kdc_750_240" value="kdc_750_240" v-model="checkedNames">
+        <label for="kdc_750_240">240V 直流变换器</label>
+        <input type="checkbox" id="kdc_battery" value="kdc_battery" v-model="checkedNames">
+        <label for="kdc_battery">储能KDC 200</label>
+        <input type="checkbox" id="conditionerin" value="conditionerin" v-model="checkedNames">
+        <label for="conditionerin">空调内机</label>
+        <input type="checkbox" id="conditionerout" value="conditionerout" v-model="checkedNames">
+        <label for="conditionerout">空调外机</label>
+        <input type="checkbox" id="lights" value="lights" v-model="checkedNames">
+        <label for="lights">照明</label>
+        <input type="checkbox" id="DO_POWER_METER_PCS" value="DO_POWER_METER_PCS" v-model="checkedNames">
+        <label for="DO_POWER_METER_PCS">充电桩电表</label>
+        <input type="checkbox" id="AC_POWER_METER" value="AC_POWER_METER" v-model="checkedNames">
+        <label for="AC_POWER_METER">交流总电表</label>
+      </div>
+      <div class="select-wrap">
+        <select v-model="selected" name="fruit">
+          <option value=1>电流</option>
+          <option value=2>电压</option>
+          <option value=3>功率</option>
+          <option value=4>日电量</option>
+          <option value=5>月电量</option>
+        </select>
+        <input class="c" type="date" id="start_time" v-model="dates" />
+        <input class="c" v-if="selected==4 || selected==5" type="date" id="end_time" v-model="dates1">
+        <select v-if="checkedNames.includes('kdc_battery') && (selected==4 || selected==5)" v-model="inout"
+          name="fruit1">
+          <option value=1>放电</option>
+          <option value=2>充电</option>
+        </select>
+        <button v-on:click="getData()">确认</button>
+        <button v-on:click="tableToExcel()">导出</button>
+      </div>
+    </div>
+    <!--   折线统计图 -->
+    <div id="main" style="margin-top:80px;"></div>
+  </div>
+
+  <script>
+    var start = document.getElementById("start_time");
+    var date = new Date();
+    var month_t = date.getMonth().toString();
+    if (date.getMonth() + 1 < 10)
+      month_t = '0' + (date.getMonth() + 1);
+    var day_t = date.getDate().toString();
+    if (date.getDate() < 10)
+      day_t = '0' + (date.getDate())
+    var dateString = date.getFullYear() + "-" + (month_t) + "-" + day_t;
+    console.log(dateString)
+  </Script>
+
+  <script type="module">
+    new Vue({
+      el: '#facility',
+      data: {
+        selected: 1,
+        checkedNames: [],
+        // dates: dateString,
+        // dates1: dateString,
+        // 默认数据
+        dates: "2021-07-01",
+        dates1: "2022-10-14",
+        data1: [],
+        inout: 1,
+      },
+      mounted() {
+        this.selected = 4
+        // this.testData()
+      },
+      methods: {
+        dateFormat(fmt, date) {
+          let ret;
+          const opt = {
+            "Y+": date.getFullYear().toString(),        // 年
+            "m+": (date.getMonth() + 1).toString(),     // 月
+            "d+": date.getDate().toString(),            // 日
+            "H+": "00",           // 时
+            "M+": "00",         // 分
+            "S+": "00"         // 秒
+            // 有其他格式化字符需求可以继续添加，必须转化成字符串
+          };
+          for (let k in opt) {
+            ret = new RegExp("(" + k + ")").exec(fmt);
+            if (ret) {
+              fmt = fmt.replace(ret[1], (ret[1].length == 1) ? (opt[k]) : (opt[k].padStart(ret[1].length, "0")))
+            };
+          };
+          return fmt;
+        },
+
+        shift_checknames(names) {
+          var index_dict = new Array();
+          var facility_tuple = [];
+          var x;
+          for (x in names) {
+            console.log(names[x]);
+            if (names[x] == "conditionerin") {
+              console.log("wtf");
+              for (var i = 1; i < 4; i++) {
+                if (i == "2" || i == "3") {
+                  facility_tuple.push("POWER_METER_AIR_CONDITIONER_EX_" + i + "2");
+                  facility_tuple.push("POWER_METER_AIR_CONDITIONER_EX_" + i + "1");
+                }
+
+                else {
+                  facility_tuple.push("POWER_METER_AIR_CONDITIONER_EX_" + i + i);
+                }
+              }
+            }
+            else if (names[x] == "conditionerout") {
+              for (var i = 1; i < 9; i++) {
+                facility_tuple.push("POWER_METER_OFFICE_" + i + "2");
+              }
+            }
+            else if (names[x] == "lights") {
+              console.log("wtf");
+              for (var i = 1; i < 9; i++) {
+                facility_tuple.push("POWER_METER_OFFICE_" + i + "1");
+              }
+            }
+            else {
+              facility_tuple.push(names[x]);
+            }
+
+          };
+          return facility_tuple;
+        },
+
+        // 返回road 和 devicetype
+        mapped(item) {
+          if (item == "pcs") {
+            return ["1", item, item]
+          }
+          else if (item == "pv_mppt") {
+            return ["2", item, item]
+
+          }
+          else if (item == "kdc_750_240") {
+            return ["1", item, item]
+
+          }
+          else if (item == "kdc_battery") {
+            return ["2", item, item]
+
+          }
+          else if (item.includes("POWER_METER_AIR_CONDITIONER_EX")) {
+            return [item.slice(-1,), item.slice(0, -1), "POWER_METER_AIR_CONDITIONER_EX".toLowerCase()]
+
+          }
+          else if (item.includes("POWER_METER_OFFICE")) {
+            return [item.slice(-1,), item.slice(0, -1), "POWER_METER_OFFICE".toLowerCase()]
+
+          }
+          else if (item == "DO_POWER_METER_PCS") {
+            return ["2", item, "DO_POWER_METER_PCS".toLowerCase()]
+
+          }
+          else if (item == "AC_POWER_METER") {
+            return ["1", item, "AC_POWER_METER".toLowerCase()]
+
+          }
+        },
+        doAjax(url, headers, params) {
+          params = JSON.stringify(params)
+          return new Promise((resolve, reject) => {
+            $.ajax({
+              url: url,
+              method: "POST",
+              async: true,
+              headers: headers,
+              data: params,
+              success: function (res) {
+                resolve(res.data);
+              }
+            })
+          });
+        },
+        getData(event) {
+          //new Date函数可以将date字符串转换成date格式 然后可以从中取值方便计算
+          var dateTime = new Date(this.dates);
+
+          var nextDate = new Date(dateTime.getTime() + 24 * 60 * 60 * 1000);
+          //此函数是为了将时间全部改成0
+          dateTime = this.dateFormat("YYYY-mm-dd HH:MM:SS", dateTime);
+          nextDate = this.dateFormat("YYYY-mm-dd HH:MM:SS", nextDate);
+          //dateFormat函数后又变成字符串，所以需要转换成日期时间方便计算
+          dateTime = new Date(dateTime);
+          console.log(dateTime)
+          nextDate = new Date(nextDate);
+
+          if (document.getElementById("end_time") != null) {
+
+            var dateTime1 = new Date(this.dates1);
+            nextDate = this.dateFormat("YYYY-mm-dd HH:MM:SS", dateTime1);
+            nextDate = new Date(nextDate);
+
+          };
+          this.doAjax("http://zhj.youchu.tech:3000/ctl/api/admin/login", {"Content-Type": "application/json;charset=utf-8"}, {
+            'username': 'zjkj_admin',
+            'tenantId': '10001', 'password': 'e44eacbe83bde972014fa83b1e1663f4'
+          }).then((datax) => {
+            var url = "http://zhj.youchu.tech:3000/ctl/api/esm/data/chart";
+            var headers = {"tenantId": "10001", "uni-token": "uni" + datax.token, 'Content-Type': 'application/json;charset=UTF-8'};
+            console.log(this);
+            console.log(headers)
+            var new_checknames = this.shift_checknames(this.checkedNames);
+            console.log(new_checknames);
+            let promises = new_checknames.map((item, index) => {
+              if (document.getElementById("end_time") == null) {
+                console.log(this.mapped(item));
+                var params = {
+                  "road": this.mapped(item)[0], "startTime": dateTime.getTime(), "endTime": nextDate.getTime(),
+                  "deviceId": this.mapped(item)[1], "deviceType": this.mapped(item)[2], "dayOrMonth": 0, "witch": this.selected
+                };
+              }
+              else {
+                if (item == "kdc_battery") {
+                  var road = this.inout;
+
+                }
+                else {
+                  var road = this.mapped(item)[0]
+                };
+
+                if (this.selected == 4) {
+                  var dayOrMonth = 1
+                } else {
+                  var dayOrMonth = 2
+                };
+                var params = {
+                  "road": road, "startTime": dateTime.getTime(), "endTime": nextDate.getTime(),
+                  "deviceId": this.mapped(item)[1], "deviceType": this.mapped(item)[2], "dayOrMonth": dayOrMonth,
+                };
+              };
+
+              return this.doAjax(url, headers, params);
+            });
+
+            Promise.all(promises).then((allData) => {
+              console.log(allData);
+              this.data1 = allData;
+              let x = this.data1[0].map((item) => {
+                return item["chartLabel"];
+              });
+              this.x = x;
+              var nindex = 0;
+              var y_list = [];
+              while (nindex < new_checknames.length) {
+                if (new_checknames[nindex].includes("POWER_METER_AIR_CONDITIONER_EX")) {
+                  var y = this.data1[nindex].map((item, index) => {
+                    return item["chartData"] + this.data1[nindex + 1][index]["chartData"] + this.data1[nindex + 2][index]["chartData"]
+                      + this.data1[nindex + 3][index]["chartData"] + this.data1[nindex + 4][index]["chartData"]
+                  });
+                  y_list.push(y);
+                  nindex = nindex + 5;
+                }
+                // && new_checknames[nindex].includes("2")
+                else if (new_checknames[nindex].includes("POWER_METER_OFFICE")) {
+                  var y = this.data1[nindex].map((item, index) => {
+                    return item["chartData"] + this.data1[nindex + 1][index]["chartData"] + this.data1[nindex + 2][index]["chartData"] + this.data1[nindex + 3][index]["chartData"]
+                      + this.data1[nindex + 4][index]["chartData"] + this.data1[nindex + 5][index]["chartData"] + this.data1[nindex + 6][index]["chartData"] + this.data1[nindex + 7][index]["chartData"]
+                  });
+                  y_list.push(y);
+                  nindex = nindex + 8
+                }
+                else {
+                  var y = this.data1[nindex].map((item, index) => {
+                    return item["chartData"];
+                  });
+                  y_list.push(y);
+                  nindex = nindex + 1
+
+                }
+              };
+              this.y_list = y_list;
+              var myChart = echarts.init(document.getElementById('main'));
+              var series = [];
+              for (var i = 0; i < this.y_list.length; i++) {
+                series.push({
+                  name: this.checkedNames[i],
+                  type: 'line',
+                  areaStyle: {normal: {color: '#ffffff', }},
+                  data: this.y_list[i]
+
+                })
+              };
+              myChart.setOption({
+                title: {
+                  text: this.dates + '-' + this.dates1 + "/" + this.checkedNames,
+                  textStyle: {
+                    // color: '#B4E4FF',
+                    fontSize: 14,
+                  },
+                },
+                tooltip: {
+                  trigger: 'axis',
+                  axisPointer: {
+                    type: 'cross',
+                    label: {
+                      backgroundColor: '#6a7985'
+                    }
+                  }
+                },
+                legend: {
+                  data: this.checkedNames,
+                  top: "6%"
+                },
+                toolbox: {
+                  feature: {
+                    saveAsImage: {},
+                    dataView: {show: true, readOnly: false}, // 数据视图工具，可以展现当前图表所用的数据，编辑后可以动态更新。
+                  }
+                },
+                areaStyle: {
+                  normal: {color: '#ffffff', }//改变区域颜色
+                },
+                grid: {
+                  left: '3%',
+                  right: '4%',
+                  bottom: '3%',
+                  containLabel: true
+                },
+                xAxis: [{
+                  type: 'category',
+                  boundaryGap: false,
+                  data: this.x
+                }],
+                yAxis: [{
+                  type: 'value'
+                }],
+
+                series: series
+              });
+            }).catch((err) => {
+              console.log(err);
+            })
+          })
+        },
+        tableToExcel() {
+          var jsonData = [];
+          for (var i = 0; i < this.x.length; i++) {
+            var dict = {};
+            dict["time"] = this.x[i];
+            for (var j = 0; j < this.y_list.length; j++) {
+              dict[this.checkedNames[j]] = this.y_list[j][i]
+            };
+            jsonData.push(dict);
+          };
+          console.log(jsonData)
+          //列标题，逗号隔开，每一个逗号就是隔开一个单元格
+          let str = "时间,";
+          for (let i = 0; i < this.checkedNames.length - 1; i++) {
+            str = str + this.checkedNames[i] + ","
+          };
+          str = str + this.checkedNames[this.checkedNames.length - 1] + "\n";
+          console.log(str);
+
+          //增加\t为了不让表格显示科学计数法或者其他格式
+          for (let i = 0; i < jsonData.length; i++) {
+            for (let item in jsonData[i]) {
+              str += `${jsonData[i][item] + '\t'},`;
+            }
+            str += '\n';
+          }
+          //encodeURIComponent解决中文乱码
+          let uri = 'data:text/csv;charset=utf-8,\ufeff' + encodeURIComponent(str);
+          //通过创建a标签实现
+          var link = document.createElement("a");
+          link.href = uri;
+          //对下载的文件命名
+          let mapdict = {"1": "电流", "2": "电压", "3": "功率", "4": "日电量", "5": "月电量"};
+          let tag = mapdict[this.selected]
+          link.download = this.checkedNames[0] + tag + ".csv";
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+
+        },
+        // 执行测试
+        async testData() {
+          let arr = ['pcs', 'pv_mppt', 'kdc_750_240', 'kdc_battery', 'POWER_METER_AIR_CONDITIONER_EX_11', 'POWER_METER_AIR_CONDITIONER_EX_22', 'POWER_METER_AIR_CONDITIONER_EX_21', 'POWER_METER_AIR_CONDITIONER_EX_32', 'POWER_METER_AIR_CONDITIONER_EX_31', 'POWER_METER_OFFICE_12', 'POWER_METER_OFFICE_22', 'POWER_METER_OFFICE_32', 'POWER_METER_OFFICE_42', 'POWER_METER_OFFICE_52', 'POWER_METER_OFFICE_62', 'POWER_METER_OFFICE_72', 'POWER_METER_OFFICE_82', 'POWER_METER_OFFICE_11', 'POWER_METER_OFFICE_21', 'POWER_METER_OFFICE_31', 'POWER_METER_OFFICE_41', 'POWER_METER_OFFICE_51', 'POWER_METER_OFFICE_61', 'POWER_METER_OFFICE_71', 'POWER_METER_OFFICE_81', 'DO_POWER_METER_PCS', 'AC_POWER_METER']
+          this.selected = 4
+          for (let i = 0; i < arr.length; i++) {
+            this.checkedNames[0] = arr[i]
+            console.log(this.checkedNames)
+            await this.getData()
+            //  this.tableToExcel()
+          }
+        }
+      },
+
+    })
+  </script>
+
+</body>
+
+</html>
